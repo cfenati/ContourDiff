@@ -22,12 +22,7 @@ def img_remove_artifact(img, min_size, area_threshold):
     return img_filter, keep_mask
 
 def canny_edge_detector(image, low_threshold=30, high_threshold=50, kernel_size=3,
-                         edge_dilation=0, multi_scale=False, use_clahe=False):
-    # Optional: Apply CLAHE (Contrast Limited Adaptive Histogram Equalization) for better contrast
-    if use_clahe:
-        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
-        image = clahe.apply(image)
-
+                         edge_dilation=3, multi_scale=False):
     # Apply Gaussian blur to reduce noise and improve edge detection
     # Use kernel_size=1 to skip blur (no blur)
     if kernel_size > 1:
@@ -78,7 +73,7 @@ def main(args):
             np_img, keep_mask = img_remove_artifact(np_img, args.min_size, args.area_threshold)
 
         np_contour = canny_edge_detector(np_img, args.low_threshold, args.high_threshold, args.kernel_size,
-                                        args.edge_dilation, args.multi_scale, args.use_clahe)
+                                        args.edge_dilation, args.multi_scale)
 
         contour = Image.fromarray(np_contour)
 
@@ -114,9 +109,8 @@ if __name__ == "__main__":
     parser.add_argument('--kernel_size', type=int, default=3)
 
     ## Edge enhancement options
-    parser.add_argument('--edge_dilation', type=int, default=0, help='Kernel size for edge dilation (thickening). 0 = no dilation, 2-3 recommended for thicker edges')
+    parser.add_argument('--edge_dilation', type=int, default=3, help='Kernel size for edge dilation (thickening). 0 = no dilation, 3-4 recommended for thicker edges')
     parser.add_argument('--multi_scale', action='store_true', help='Enable multi-scale edge detection for richer contours')
-    parser.add_argument('--use_clahe', action='store_true', help='Apply CLAHE preprocessing for better contrast before edge detection')
 
     args = parser.parse_args()
 
