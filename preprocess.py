@@ -64,25 +64,49 @@ def main(args):
 
     img_name_list = []
     contour_name_list = []
-    
-    for f in os.listdir(image_folder):
-        img = Image.open(os.path.join(image_folder, f)).convert("L")
-        np_img = np.array(img)
+    original_path_list = []
 
-        if args.remove_artifact:
-            np_img, keep_mask = img_remove_artifact(np_img, args.min_size, args.area_threshold)
+    # Recursively walk through all subdirectories
+    for root, dirs, files in os.walk(image_folder):
+        for f in files:
+            # Skip non-image files
+            if not f.lower().endswith(('.png', '.jpg', '.jpeg', '.bmp', '.tif', '.tiff')):
+                continue
 
-        np_contour = canny_edge_detector(np_img, args.low_threshold, args.high_threshold, args.kernel_size,
-                                        args.edge_dilation, args.multi_scale)
+            img_path = os.path.join(root, f)
 
-        contour = Image.fromarray(np_contour)
+            # Get relative path from image_folder and extract patient/folder info
+            rel_path = os.path.relpath(root, image_folder)
 
-        contour.save(os.path.join(contour_folder, f))
+            # Create flattened filename with patient info
+            if rel_path == '.':
+                # Images are directly in the image_folder
+                output_filename = f
+            else:
+                # Replace path separators with underscores to flatten
+                # e.g., patient_A/slices/slice_001.png -> patient_A_slices_slice_001.png
+                patient_prefix = rel_path.replace(os.sep, '_')
+                output_filename = f"{patient_prefix}_{f}"
 
-        img_name_list.append(f)
-        contour_name_list.append(f)
+            img = Image.open(img_path).convert("L")
+            np_img = np.array(img)
+
+            if args.remove_artifact:
+                np_img, keep_mask = img_remove_artifact(np_img, args.min_size, args.area_threshold)
+
+            np_contour = canny_edge_detector(np_img, args.low_threshold, args.high_threshold, args.kernel_size,
+                                            args.edge_dilation, args.multi_scale)
+
+            contour = Image.fromarray(np_contour)
+
+            contour.save(os.path.join(contour_folder, output_filename))
+
+            original_path_list.append(os.path.relpath(img_path, args.data_directory))
+            img_name_list.append(output_filename)
+            contour_name_list.append(output_filename)
 
     df_meta = pd.DataFrame({
+        "original_path": original_path_list,
         "image_name": img_name_list,
         "contour_name": contour_name_list
     })
