@@ -21,13 +21,72 @@ def img_remove_artifact(img, min_size, area_threshold):
     
     return img_filter, keep_mask
 
-def canny_edge_detector(image, low_threshold=30, high_threshold=50, kernel_size=3):
+def clean_contours(contours, min_contour_length=50, morph_kernel_size=3, remove_background_border=True, border_size=20):
+    """
+    Post-process contours to remove background and speckles.
+
+    Args:
+        contours: Binary contour image (0 or 255)
+        min_contour_length: Minimum length of contours to keep (removes speckles)
+        morph_kernel_size: Size of morphological operations kernel
+        remove_background_border: Whether to remove contours near image borders
+        border_size: Size of border region to mask out (in pixels)
+
+    Returns:
+        Cleaned contour image
+    """
+    # Convert to binary
+    binary_contours = (contours > 127).astype(np.uint8)
+
+    # Apply morphological closing to connect nearby edges (useful for bone contours)
+    kernel_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (morph_kernel_size, morph_kernel_size))
+    closed = cv2.morphologyEx(binary_contours, cv2.MORPH_CLOSE, kernel_close)
+
+    # Apply morphological opening to remove small noise
+    kernel_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2, 2))
+    opened = cv2.morphologyEx(closed, cv2.MORPH_OPEN, kernel_open)
+
+    # Remove background border region if requested
+    if remove_background_border and border_size > 0:
+        mask = np.ones_like(opened, dtype=np.uint8)
+        h, w = opened.shape
+        mask[:border_size, :] = 0  # Top border
+        mask[-border_size:, :] = 0  # Bottom border
+        mask[:, :border_size] = 0  # Left border
+        mask[:, -border_size:] = 0  # Right border
+        opened = opened * mask
+
+    # Find and filter contours by length to remove small speckles
+    contour_list, _ = cv2.findContours(opened, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+
+    # Create a blank image for filtered contours
+    filtered_contours = np.zeros_like(opened)
+
+    # Keep only significant contours
+    for contour in contour_list:
+        contour_length = cv2.arcLength(contour, closed=True)
+        if contour_length >= min_contour_length:
+            cv2.drawContours(filtered_contours, [contour], -1, 1, thickness=1)
+
+    # Convert back to 0-255 range
+    result = (filtered_contours * 255).astype(np.uint8)
+
+    return result
+
+def canny_edge_detector(image, low_threshold=30, high_threshold=50, kernel_size=3,
+                       clean_contours_flag=True, min_contour_length=50,
+                       morph_kernel_size=3, remove_background_border=True, border_size=20):
     # Apply Gaussian blur to reduce noise and improve edge detection
     blurred_image = cv2.GaussianBlur(image, (kernel_size, kernel_size), 0)
 
     # Apply the Canny edge detector
     magnitude = cv2.Canny(blurred_image, low_threshold, high_threshold)
-    
+
+    # Clean contours to remove background and speckles
+    if clean_contours_flag:
+        magnitude = clean_contours(magnitude, min_contour_length, morph_kernel_size,
+                                  remove_background_border, border_size)
+
     magnitude = normalize_percentile_to_255(magnitude)
 
     return magnitude
@@ -47,7 +106,17 @@ def main(args):
         if args.remove_artifact:
             np_img, keep_mask = img_remove_artifact(np_img, args.min_size, args.area_threshold)
 
-        np_contour = canny_edge_detector(np_img, args.low_threshold, args.high_threshold, args.kernel_size)
+        np_contour = canny_edge_detector(
+            np_img,
+            args.low_threshold,
+            args.high_threshold,
+            args.kernel_size,
+            clean_contours_flag=args.clean_contours,
+            min_contour_length=args.min_contour_length,
+            morph_kernel_size=args.morph_kernel_size,
+            remove_background_border=args.remove_background_border,
+            border_size=args.border_size
+        )
 
         contour = Image.fromarray(np_contour)
 
@@ -81,7 +150,14 @@ if __name__ == "__main__":
     parser.add_argument('--low_threshold', type=int, default=80)
     parser.add_argument('--high_threshold', type=int, default=150)
     parser.add_argument('--kernel_size', type=int, default=3)
-    
+
+    ## Contour cleaning (remove background and speckles)
+    parser.add_argument('--clean_contours', action='store_true', help='Enable contour cleaning to remove background and speckles')
+    parser.add_argument('--min_contour_length', type=int, default=50, help='Minimum contour length to keep (removes small speckles)')
+    parser.add_argument('--morph_kernel_size', type=int, default=3, help='Morphological operation kernel size for cleaning')
+    parser.add_argument('--remove_background_border', action='store_true', help='Remove contours at image borders')
+    parser.add_argument('--border_size', type=int, default=20, help='Size of border region to remove (in pixels)')
+
     args = parser.parse_args()
 
     main(args)
